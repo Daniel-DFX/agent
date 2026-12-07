@@ -36,14 +36,15 @@ esac
 if [ "$1" = exit ]; then
     exit "$2"
 fi
-printf '%s' "${{0##*/}}"
-for word in "$@"; do printf ' %s' "$word"; done
-printf '\\n'
+line="${{0##*/}}"
+for word in "$@"; do line="$line $word"; done
+printf '%s\\n' "$line"
 """
 
 
 def tool(directory: Path, name: str) -> Path:
-    """A program `name` in `directory` that prints its name and arguments (or exits with `exit N`)."""
+    """A program `name` in `directory` that prints its name and arguments (or exits with `exit N`) in one write: a
+    caller that reads its answer with one `read` (`terminal.vm_shell`) gets the whole line, not its first word."""
     directory.mkdir(exist_ok=True)
     path = directory / name
     path.write_text(TOOL.format(verb=PARTIAL_VERB, removed=PARTIAL_REMOVED), encoding="utf-8")

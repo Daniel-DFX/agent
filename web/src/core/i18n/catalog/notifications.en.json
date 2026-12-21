@@ -84,5 +84,6 @@
   "text.monitor.recovered": "The monitor of task “{task}” runs again",
   "text.monitor.unknown": "The monitor of task “{task}” reports",
   "col.text": "Notification",
-  "col.when": "When"
+  "col.when": "When",
+  "text.deploy.attention": "A production deploy in workgroup “{wg}” of “{org}” waits for your approval"
 }

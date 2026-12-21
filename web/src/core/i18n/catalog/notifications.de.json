@@ -84,5 +84,6 @@
   "text.monitor.recovered": "Der Monitor von Task „{task}“ läuft wieder",
   "text.monitor.unknown": "Der Monitor von Task „{task}“ meldet sich",
   "col.text": "Benachrichtigung",
-  "col.when": "Wann"
+  "col.when": "Wann",
+  "text.deploy.attention": "Ein Produktions-Deploy in Workgroup „{wg}“ von „{org}“ wartet auf deine Freigabe"
 }

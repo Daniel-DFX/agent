@@ -125,6 +125,17 @@ EXPECTED: dict[str, list[tuple[str, str]]] = {
         ("entry", T),
         ("received_at", TS),
     ],
+    # the attention records of open deploy requests (migration 20261221150000_deploy_attention, ADR-849 section 7), a
+    # projection: one per target and person asked while the target has an open request
+    "deploy_attention": [
+        ("target_id", U),
+        ("user_id", U),
+        ("org_id", U),
+        ("wg_id", U),
+        ("request", T),
+        ("not_after", TS),
+        ("since", TS),
+    ],
     "ceremony": [
         ("id", U),
         ("kind", T),
@@ -3395,6 +3406,7 @@ PRIMARY_KEYS: dict[str, tuple[str, ...]] = {
     "platform_cred_wrap": ("user_id", "cred_epoch", "platform_epoch"),
     "browser_watch": ("session_id", "instance"),
     "deploy_entry": ("target_id", "seq"),  # ADR-849 section 3.4: seq counts per target
+    "deploy_attention": ("target_id", "user_id"),  # ADR-849 section 7: one record per target and person
 }
 
 # Words that would name confidential plaintext (00-overview.md section 3) in a column; 04-crypto.md section 7 lists
@@ -3780,6 +3792,12 @@ def test_partial_unique(owner: psycopg.Connection[Any]) -> None:
         ("task_attention", "(org_id, category, since DESC, task_id DESC)"),
         ("task_attention", "(wg_id, category, since)"),
         ("task_attention", "(owner_id, category, wg_id)"),
+        # ADR-849 section 7 (20261221150000_deploy_attention): a person's records, the expired ones, the open proposals
+        # and a person's notice of a request
+        ("deploy_attention", "(user_id, org_id, since, target_id)"),
+        ("deploy_attention", "(not_after)"),
+        ("deploy_entry", "(not_after) WHERE (kind = 'proposal'::text)"),
+        ("notification", "(recipient_id, ref) WHERE (kind = 'deploy.attention'::text)"),
         # the open question of a task and the typed turns (ADR-076 addendum 2026-12-14, 20261214195512_open_questions)
         (
             "operation",
@@ -4155,6 +4173,7 @@ def test_named_checks(owner: psycopg.Connection[Any], table: str, name: str, def
                 "milestone.reached",
                 "pr.conflict_unfixable",  # ADR-1088, migration 20261214082911_pr_auto_fix
                 "model.access_none",  # 2026-12-14, migration 20261214221240_model_access_none
+                "deploy.attention",  # ADR-849 section 7, migration 20261221150000_deploy_attention
             ],
         ),
         ("task_watcher", "source", ["manual", "creator", "assignee", "mention", "rule"]),

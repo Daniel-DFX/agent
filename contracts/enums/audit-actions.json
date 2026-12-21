@@ -2212,6 +2212,10 @@
     {
       "action": "read.deploy_target.entries",
       "group": "read"
+    },
+    {
+      "action": "read.org.deploy_attention",
+      "group": "read"
     }
   ]
 }

@@ -34,6 +34,7 @@ Since #1379 (merged 2026-12-16) the alarm rules `agent-hub-request-over-budget`,
 - Since #1762: `POST /v1/orgs/{org}/merge-managers` and `POST /v1/orgs/{org}/merge-managers/{manager}/end` are the violation [V53](#v53), until then held in [M52](#m52); the counts above hold it.
 - Since #1891: `GET /v1/monitoring/overview` is the violation [V57](#v57), until then held in M17; the counts above hold it.
 - Since #1900: `GET /v1/monitoring/series` is the violation [V58](#v58), until then held in M16; the counts above hold it.
+- Since #1925: `GET /v1/orgs/{org}/deploy-attention` (new) and `GET /v1/orgs/{org}/attention/summary` hold as [M66](#m66), and `POST /v1/deploy-targets/{id}/proposals` is the violation [V60](#v60), until then partly measured in P9; the counts above leave the three changes out.
 - Partly measured: 25 rows (the nine rows of [P8](#p8), two of them, `POST /v1/me/host/poll` and `POST /v1/orgs/{org}/log`, also open calls; the rest of [P2](#p2), [P5](#p5) and [P9](#p9) without a request over 100 ms).
 - Not measured: 311 rows besides the 113 open calls without a figure here, among them the 16 pages of [C4](#c4).
 - #1863 named its entries V50 to V52 until it took `develop` 9a84415c (#1844 and #1807 had taken those IDs first), then V53 to V55 until it took `develop` c4647440 (#1762 had taken V53).
@@ -1784,6 +1785,13 @@ Whether a request over 100 ms is the code or the machine is not known for any ru
   - Without another holder, at the volume above: changed 8.8 / 7.6 / 3.3, the same one again 3.4 / 3.3 / 2.4; the job's statements at most 0.52 ms.
   The call stays a violation until a run of CI measures it within the bound (owner order of 2026-12-19).
 
+### V60
+
+- Call: `POST /v1/deploy-targets/{id}/proposals` (ADR-849 section 3.5), which since #1925 also derives the target's attention records and writes its `deploy.attention` rows in the same transaction.
+- Cells over 100 ms: warm, at the volume of [M66](#m66), 200 calls after 20 warm ones: in two of five runs one call over 100 ms each, 1 of 200 each, both its `COMMIT` (112.3 and 113.4 ms; the slowest calls 116.9 and 118.8 ms, the medians 4.3 ms); both runs followed killed runs of other timing tests on the same server. Three later runs on a fresh server: slowest 6.3, 75.4 and 7.1 ms, 0 over 100 ms; `tests/platform/hub/deploy/test_deploy_timing.py` twice at its own volume: slowest 6.9 and 5.7 ms.
+- Measured: 2026-12-22 by #1925 in `tests/platform/hub/deploy/test_deploy_attention_timing.py` at the hub (`agent_hub.http.timing`, ADR-1191 section 2) on a work VM with 1 core and PostgreSQL 16.
+- Repair: none yet; the statements of the route take no lock beyond the target's row, and the over-bound time was the commit's flush. The call stays a violation until a run of CI measures it within the bound (owner order of 2026-12-19).
+
 ## Held
 
 A call held is a call measured per request with no request and no statement over 100 ms in any measurement recorded for it, on CI or a work VM, of its current code or an earlier one, on this scene or another (owner order of 2026-12-19); a recorded request or statement over 100 ms makes it a violation until a run of CI measures the call within the bound.
@@ -2144,6 +2152,14 @@ The volume test's scene leaves some tables empty; an entry that rests on it name
 - 200 calls after 20 warm ones, slowest / p99 / median in ms: 5.4 / 4.8 / 2.0; 0 of 200 over 100 ms, which the test asserts for every call; every statement of the route at most 2.8 ms (`COMMIT`; the pull request 2.0, the task's writes 1.4, the session 0.5; the hub's own figures under the route).
 - Measured: 2026-12-21 by #1948 at the hub, from the request handed to the application to the last byte, in `tests/platform/hub/contexts/test_core_pull_read_timing.py` on a work VM with 1 core and PostgreSQL 16.
 
+### M66
+
+- Calls: `GET /v1/orgs/{org}/deploy-attention` (ADR-849 section 7, new with #1925), `GET /v1/orgs/{org}/attention/summary` with its new count of the caller's deploy records (`agent_hub.attention.read.deploy_approvals`), and the statements of the job `deploy.attention` (held to the same bound): `_EXPIRED`, `_OPEN`, one page of `_LOST_PAGE` (200 records) and the derivation of one target (`attention.refresh`).
+- Volume (`tests/platform/hub/deploy/test_deploy_attention_timing.py`, synthetic): 20,000 other organizations with one workgroup each, 100,000 deploy targets, 200,000 mailbox entries, 10,000 open requests with ten asked people each (100,000 deploy records, each person an active member with an unrevoked access), 100,000 task attention records of other organizations; in the measured organization 20,000 task attention records and 200 deploy records of the reader.
+- 200 calls after 20 warm ones, slowest / p99 / median in ms, the slowest of three runs on a fresh server: the list 6.0 / 4.8 / 2.5, a later page of it 10.1 / 4.5 / 2.9, the summary 33.9 / 23.0 / 14.6; the job's `_EXPIRED` 0.3 / 0.2 / 0.0, `_OPEN` 21.1 / 20.4 / 8.4, one page of `_LOST_PAGE` 29.7 / 17.6 / 0.9, one refresh 1.5 / 1.4 / 0.6; 0 over 100 ms, which the test asserts for every call; the suite's statement guard reported no statement over the bound in these runs. One pass of the job's whole look (every page) took 634 to 685 ms in its own short statements.
+- The first measurement found the job's look for lost access as one statement at 110.3 ms (the planner hashed the whole access); #1925 pages it by the primary key with a probe per record (`LIMIT 1`), measured above.
+- Measured: 2026-12-22 by #1925 at the hub, from the request handed to the application to the last byte, on a work VM with 1 core and PostgreSQL 16.
+
 ## Partly measured
 
 A call measured per request only on an older version of its code, only on a small scene, or only as a percentile, with no request or statement over 100 ms recorded: not held at a volume like production's; a recorded request or statement over 100 ms makes it a violation instead (owner order of 2026-12-19).
@@ -2490,7 +2506,7 @@ Its figures with that change are [V19](#v19) (until #1507 the held entry M30).
 | GET | `/v1/deploy-targets/{id}` | browser | plain | partly measured [P9](#p9) |
 | PUT | `/v1/deploy-targets/{id}/ask` | browser | plain | partly measured [P9](#p9) |
 | GET | `/v1/deploy-targets/{id}/entries` | anon_or_browser | plain | partly measured [P9](#p9) |
-| POST | `/v1/deploy-targets/{id}/proposals` | anon | plain | partly measured [P9](#p9) |
+| POST | `/v1/deploy-targets/{id}/proposals` | anon | plain | violation [V60](#v60) |
 | POST | `/v1/deploy-targets/{id}/retire` | browser | plain | partly measured [P9](#p9) |
 | POST | `/v1/deploy-targets/{id}/signatures` | browser | plain | partly measured [P9](#p9) |
 | PUT | `/v1/deploy-targets/{id}/status` | anon | plain | partly measured [P9](#p9) |
@@ -2675,7 +2691,7 @@ Its figures with that change are [V19](#v19) (until #1507 the held entry M30).
 | DELETE | `/v1/orgs/{org}/agent-profiles/{name}` | browser | plain | not measured |
 | PUT | `/v1/orgs/{org}/agent-profiles/{name}` | browser | plain | not measured |
 | GET | `/v1/orgs/{org}/attention` | browser | plain | not measured |
-| GET | `/v1/orgs/{org}/attention/summary` | browser | plain | not measured |
+| GET | `/v1/orgs/{org}/attention/summary` | browser | plain | holds [M66](#m66) |
 | GET | `/v1/orgs/{org}/audit` | browser | plain | violation [V49](#v49) |
 | GET | `/v1/orgs/{org}/audit/verify` | browser | plain | violation [V41](#v41) |
 | GET | `/v1/orgs/{org}/billing` | browser | plain | not measured |
@@ -2696,7 +2712,7 @@ Its figures with that change are [V19](#v19) (until #1507 the held entry M30).
 | GET | `/v1/orgs/{org}/costs/value/settings` | browser | plain | not measured |
 | PUT | `/v1/orgs/{org}/costs/value/settings` | browser | plain | not measured |
 | POST | `/v1/orgs/{org}/credentials/rotate` | browser | plain | not measured |
-| GET | `/v1/orgs/{org}/deploy-attention` | browser | plain | not measured |
+| GET | `/v1/orgs/{org}/deploy-attention` | browser | plain | holds [M66](#m66) |
 | GET | `/v1/orgs/{org}/devices` | browser | plain | violation [V43](#v43) |
 | GET | `/v1/orgs/{org}/invites` | browser | plain | not measured |
 | POST | `/v1/orgs/{org}/invites` | browser | plain | not measured |

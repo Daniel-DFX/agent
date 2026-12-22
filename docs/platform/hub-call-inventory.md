@@ -2381,6 +2381,7 @@ Its figures with that change are [V19](#v19) (until #1507 the held entry M30).
 | GET | `/o/{org}/costs/value/people` | anon | plain | not measured |
 | GET | `/o/{org}/costs/value/subscriptions` | anon | plain | not measured |
 | GET | `/o/{org}/costs/value/tasks` | anon | plain | not measured |
+| GET | `/o/{org}/deploys` | anon | plain | not measured |
 | GET | `/o/{org}/devices` | anon | plain | open, section 5 |
 | GET | `/o/{org}/github` | anon | plain | open, section 5 |
 | GET | `/o/{org}/members` | anon | plain | open, section 5 |

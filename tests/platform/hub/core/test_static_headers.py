@@ -298,7 +298,7 @@ def test_spa_routes_are_the_routes_of_the_web_spec() -> None:
     # a task's children (WM-08, a route of work management: the web client shows not-found while it is off); and the
     # one entry "Pull Requests" (ADR-1516 section 5): every repository of the overview and one repository's open pull
     # requests
-    assert len(SPA_ROUTES) == 104
+    assert len(SPA_ROUTES) == 105
     assert {"/o/{org}/pulls/repos", "/o/{org}/pulls/repos/{owner}/{name}"} <= set(SPA_ROUTES)
     assert "/o/{org}/t/{task}/children" in SPA_ROUTES
     assert {"/github/{owner}/{repo}/pull/{number}", "/github/{owner}/{repo}/pull/{number}/all"} <= set(SPA_ROUTES)

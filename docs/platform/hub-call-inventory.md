@@ -30,12 +30,13 @@ Since #1379 (merged 2026-12-16) the alarm rules `agent-hub-request-over-budget`,
 - Measured per request: 132 rows - 93 with a violation (four of them, `GET /v1/device/pull`, `POST /v1/device/outbox`, `POST /v1/device/pr-watch` and `PUT /v1/subscriptions/{id}`, also open calls) and 39 held (three of them, `PUT /v1/github-identities/{id}`, `POST /v1/me/credentials/rotate` and `GET /{rest:path}`, also open calls; section [Held](#held)).
 - Since #1828: `GET /v1/orgs/{org}/pulls/open-list` holds as [M63](#m63), and the pages `GET /o/{org}/pulls/repos` and `GET /o/{org}/pulls/repos/{owner}/{name}` hold as [M62](#m62); the counts above include the three rows.
 - Since #1831: `GET /v1/orgs/{org}/pulls/open-history` holds as [M64](#m64); #1828 counted its row when it took `develop` 874d6cd5, and the counts above include it.
+- Since #2021: the new route `GET /v1/orgs/{org}/pulls/open-all` (behind its switch) holds as [M68](#m68); the counts above leave it out.
 - #1828 named its entry of `open-list` M61 until it took `develop` 2ae70ad8 (#1830 had taken M61 first); the ID is M63.
 - Since #1890: the new route `PUT /v1/github-identities/{id}/head-read-installation` (behind its switch) is the violation [V59](#v59), measured with a held audit lock; the counts above leave it out.
 - Since #1762: `POST /v1/orgs/{org}/merge-managers` and `POST /v1/orgs/{org}/merge-managers/{manager}/end` are the violation [V53](#v53), until then held in [M52](#m52); the counts above hold it.
 - Since #1891: `GET /v1/monitoring/overview` is the violation [V57](#v57), until then held in M17; the counts above hold it.
 - Since #1900: `GET /v1/monitoring/series` is the violation [V58](#v58), until then held in M16; the counts above hold it.
-- Since #1925: `GET /v1/orgs/{org}/deploy-attention` (new), `GET /v1/orgs/{org}/attention/summary` and `PUT /v1/deploy-targets/{id}/status` (until then partly measured in P9) hold as [M68](#m68), and `POST /v1/deploy-targets/{id}/proposals` is the violation [V61](#v61), until then partly measured in P9; the counts above leave the four changes out.
+- Since #1925: `GET /v1/orgs/{org}/deploy-attention` (new), `GET /v1/orgs/{org}/attention/summary` and `PUT /v1/deploy-targets/{id}/status` (until then partly measured in P9) hold as [M69](#m69), and `POST /v1/deploy-targets/{id}/proposals` is the violation [V61](#v61), until then partly measured in P9; the counts above leave the four changes out.
 - Since #1851: `GET /v1/tasks/{task}` is the violation [V60](#v60), until then held in M26 (its figures now in V60), because its newest model switch (statement 283a68a9c3df) went over 100 ms on a work VM and in production; #1851 repairs it; the counts above hold it.
 - Partly measured: 25 rows (the nine rows of [P8](#p8), two of them, `POST /v1/me/host/poll` and `POST /v1/orgs/{org}/log`, also open calls; the rest of [P2](#p2), [P5](#p5) and [P9](#p9) without a request over 100 ms).
 - Not measured: 311 rows besides the 113 open calls without a figure here, among them the 16 pages of [C4](#c4).
@@ -1964,7 +1965,7 @@ Whether a request over 100 ms is the code or the machine is not known for any ru
 ### V61
 
 - Call: `POST /v1/deploy-targets/{id}/proposals` (ADR-849 section 3.5), which since #1925 also derives the target's attention records and writes its `deploy.attention` rows in the same transaction.
-- Cells over 100 ms: warm, at the volume of [M68](#m68), 200 calls after 20 warm ones: in two of five runs one call over 100 ms each, 1 of 200 each, both its `COMMIT` (112.3 and 113.4 ms; the slowest calls 116.9 and 118.8 ms, the medians 4.3 ms); both runs followed killed runs of other timing tests on the same server. Three later runs on a fresh server: slowest 6.3, 75.4 and 7.1 ms, 0 over 100 ms; `tests/platform/hub/deploy/test_deploy_timing.py` twice at its own volume: slowest 6.9 and 5.7 ms.
+- Cells over 100 ms: warm, at the volume of [M69](#m69), 200 calls after 20 warm ones: in two of five runs one call over 100 ms each, 1 of 200 each, both its `COMMIT` (112.3 and 113.4 ms; the slowest calls 116.9 and 118.8 ms, the medians 4.3 ms); both runs followed killed runs of other timing tests on the same server. Three later runs on a fresh server: slowest 6.3, 75.4 and 7.1 ms, 0 over 100 ms; `tests/platform/hub/deploy/test_deploy_timing.py` twice at its own volume: slowest 6.9 and 5.7 ms.
 - Measured: 2026-12-22 by #1925 in `tests/platform/hub/deploy/test_deploy_attention_timing.py` at the hub (`agent_hub.http.timing`, ADR-1191 section 2) on a work VM with 1 core and PostgreSQL 16.
 - Repair: none yet; the statements of the route take no lock beyond the target's row, and the over-bound time was the commit's flush. The call stays a violation until a run of CI measures it within the bound (owner order of 2026-12-19).
 - #1925 named it V60, which #1851 took on develop first; the ID is V61.
@@ -2327,12 +2328,24 @@ The volume test's scene leaves some tables empty; an entry that rests on it name
 
 ### M68
 
+- Call: `GET /v1/orgs/{org}/pulls/open-all` (ADR-1516 section 10, behind the switch `pulls_one_page`), every open pull request of the repositories of the overview setting, one page of 50 with its total, filters and order (`agent_hub.pulls.every`).
+- Statements of a request: the right's check, the workgroups the caller reads, with `person` the person's tasks, with `after` whether that row is the organization's, and the one statement of the page and its total.
+- Volume: 7 repositories of the setting with 50 open pull requests each (350, 14 of them release pull requests) and 2,000 ended ones each (14,000), 3,000 closed tasks of three persons, two in three open pull requests linked to a task and one in five named by its title.
+- Measured lists, three rounds each, every page: the feature list in each of the four orders, the release list, each of the six states, each of the three ages, each of three persons and `none`, and each of the 7 repositories; 207 requests per run, every one measured.
+- Two runs, slowest request at the client / at the hub / longest statement in ms: 14.4 / 13.7 / 8.5 and 20.9 / 20.2 / 15.3 (the statement of the page and its total); 0 of 414 over 100 ms, which the test asserts for every request and every statement.
+- A third run on the head that took develop 91667169 (1,809 statements): 11.1 / 10.6 / 6.4 ms; 0 of 207 over 100 ms.
+- After the statement reads the one-review waiver of each row's repository (`hub.core_repo.one_review_authors`), two runs: 14.5 / 13.9 / 9.2 and 14.0 / 13.3 / 8.5 ms; a third run with a waiver list of three logins on every repository: 14.5 / 13.9 / 8.4 ms; 0 of 621 over 100 ms.
+- Measured: 2026-12-22 by #2021 at the hub (`agent_hub.http.timing`) and at the client, in `tests/platform/hub/pulls/routes/test_pulls_open_all_timing.py` on a work VM with 1 core and PostgreSQL 16.
+- #2021 named it M66, which #1811 took on develop first, then M67, which #1840 took on develop first; the ID is M68.
+
+### M69
+
 - Calls: `GET /v1/orgs/{org}/deploy-attention` (ADR-849 section 7, new with #1925), `GET /v1/orgs/{org}/attention/summary` with its new count of the caller's deploy records (`agent_hub.attention.read.deploy_approvals`), `PUT /v1/deploy-targets/{id}/status`, which since #1925 derives the target's attention records in its transaction (until then partly measured in [P9](#p9)), and the statements of the job `deploy.attention` (held to the same bound): `_EXPIRED`, `_OPEN`, one page of `_LOST_PAGE` (200 records) and the derivation of one target (`attention.refresh`).
 - Volume (`tests/platform/hub/deploy/test_deploy_attention_timing.py`, synthetic): 20,000 other organizations with one workgroup each, 100,000 deploy targets, 200,000 mailbox entries, 10,000 open requests with ten asked people each (100,000 deploy records, each person an active member with an unrevoked access), 100,000 task attention records of other organizations; in the measured organization 20,000 task attention records and 200 deploy records of the reader.
 - 200 calls after 20 warm ones, slowest / p99 / median in ms, the slowest of three runs on a fresh server: the list 6.0 / 4.8 / 2.5, a later page of it 10.1 / 4.5 / 2.9, the summary 33.9 / 23.0 / 14.6, the status 5.3 / 5.1 / 4.1; the job's `_EXPIRED` 0.3 / 0.2 / 0.0, `_OPEN` 21.1 / 20.4 / 8.4, one page of `_LOST_PAGE` 29.7 / 17.6 / 0.9, one refresh 1.5 / 1.4 / 0.6; 0 over 100 ms, which the test asserts for every call; the suite's statement guard reported no statement over the bound in these runs. One pass of the job's whole look (every page) took 634 to 685 ms in its own short statements.
 - The first measurement found the job's look for lost access as one statement at 110.3 ms (the planner hashed the whole access); #1925 pages it by the primary key with a probe per record (`LIMIT 1`), measured above.
 - Measured: 2026-12-22 by #1925 at the hub, from the request handed to the application to the last byte, on a work VM with 1 core and PostgreSQL 16.
-- #1925 named it M66, which #1811 took on develop first, then M67, which #1840 took on develop first; the ID is M68.
+- #1925 named it M66, which #1811 took on develop first, then M67, which #1840 took on develop first, then M68, which #2021 took on develop first; the ID is M69.
 
 ## Partly measured
 
@@ -2697,7 +2710,7 @@ Its figures with that change are [V19](#v19) (until #1507 the held entry M30).
 | POST | `/v1/deploy-targets/{id}/proposals` | anon | plain | violation [V61](#v61) |
 | POST | `/v1/deploy-targets/{id}/retire` | browser | plain | partly measured [P9](#p9) |
 | POST | `/v1/deploy-targets/{id}/signatures` | browser | plain | partly measured [P9](#p9) |
-| PUT | `/v1/deploy-targets/{id}/status` | anon | plain | holds [M68](#m68) |
+| PUT | `/v1/deploy-targets/{id}/status` | anon | plain | holds [M69](#m69) |
 | POST | `/v1/device-requests` | browser | plain | not measured |
 | GET | `/v1/device-requests/{id}` | browser | plain | not measured |
 | GET | `/v1/device/attachments/{object}/chunks/{index}` | device | plain | open, section 5 |
@@ -2883,7 +2896,7 @@ Its figures with that change are [V19](#v19) (until #1507 the held entry M30).
 | DELETE | `/v1/orgs/{org}/agent-profiles/{name}` | browser | plain | not measured |
 | PUT | `/v1/orgs/{org}/agent-profiles/{name}` | browser | plain | not measured |
 | GET | `/v1/orgs/{org}/attention` | browser | plain | not measured |
-| GET | `/v1/orgs/{org}/attention/summary` | browser | plain | holds [M68](#m68) |
+| GET | `/v1/orgs/{org}/attention/summary` | browser | plain | holds [M69](#m69) |
 | GET | `/v1/orgs/{org}/audit` | browser | plain | violation [V49](#v49) |
 | GET | `/v1/orgs/{org}/audit/verify` | browser | plain | violation [V41](#v41) |
 | GET | `/v1/orgs/{org}/billing` | browser | plain | not measured |
@@ -2904,7 +2917,7 @@ Its figures with that change are [V19](#v19) (until #1507 the held entry M30).
 | GET | `/v1/orgs/{org}/costs/value/settings` | browser | plain | not measured |
 | PUT | `/v1/orgs/{org}/costs/value/settings` | browser | plain | not measured |
 | POST | `/v1/orgs/{org}/credentials/rotate` | browser | plain | not measured |
-| GET | `/v1/orgs/{org}/deploy-attention` | browser | plain | holds [M68](#m68) |
+| GET | `/v1/orgs/{org}/deploy-attention` | browser | plain | holds [M69](#m69) |
 | GET | `/v1/orgs/{org}/devices` | browser | plain | violation [V43](#v43) |
 | GET | `/v1/orgs/{org}/invites` | browser | plain | not measured |
 | POST | `/v1/orgs/{org}/invites` | browser | plain | not measured |
@@ -2947,6 +2960,7 @@ Its figures with that change are [V19](#v19) (until #1507 the held entry M30).
 | POST | `/v1/orgs/{org}/pulls/ignores/{id}/remove` | browser | plain | not measured |
 | GET | `/v1/orgs/{org}/pulls/open-counts` | browser | plain | violation [V47](#v47) |
 | GET | `/v1/orgs/{org}/pulls/open-list` | browser | plain | holds [M63](#m63) |
+| GET | `/v1/orgs/{org}/pulls/open-all` | browser | plain | holds [M68](#m68) |
 | GET | `/v1/orgs/{org}/pulls/open-history` | browser | plain | holds [M64](#m64) |
 | GET | `/v1/orgs/{org}/pulls/summary` | browser | plain | partly measured [P2](#p2) |
 | GET | `/v1/orgs/{org}/pulls/{owner}/{name}/{number}` | browser | plain | not measured |

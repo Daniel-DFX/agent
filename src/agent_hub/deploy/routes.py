@@ -255,7 +255,6 @@ async def list_deploy_attention(
     auth="anon_or_browser",
     right=("anon", "wg:read"),
     read_resource="deploy_target.entries",
-    read_cursor=("after",),
 )
 async def get_entries(
     id: str,

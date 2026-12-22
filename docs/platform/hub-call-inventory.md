@@ -35,7 +35,7 @@ Since #1379 (merged 2026-12-16) the alarm rules `agent-hub-request-over-budget`,
 - Since #1762: `POST /v1/orgs/{org}/merge-managers` and `POST /v1/orgs/{org}/merge-managers/{manager}/end` are the violation [V53](#v53), until then held in [M52](#m52); the counts above hold it.
 - Since #1891: `GET /v1/monitoring/overview` is the violation [V57](#v57), until then held in M17; the counts above hold it.
 - Since #1900: `GET /v1/monitoring/series` is the violation [V58](#v58), until then held in M16; the counts above hold it.
-- Since #1925: `GET /v1/orgs/{org}/deploy-attention` (new) and `GET /v1/orgs/{org}/attention/summary` hold as [M68](#m68), and `POST /v1/deploy-targets/{id}/proposals` is the violation [V60](#v60), until then partly measured in P9; the counts above leave the three changes out.
+- Since #1925: `GET /v1/orgs/{org}/deploy-attention` (new), `GET /v1/orgs/{org}/attention/summary` and `PUT /v1/deploy-targets/{id}/status` (until then partly measured in P9) hold as [M68](#m68), and `POST /v1/deploy-targets/{id}/proposals` is the violation [V60](#v60), until then partly measured in P9; the counts above leave the four changes out.
 - Partly measured: 25 rows (the nine rows of [P8](#p8), two of them, `POST /v1/me/host/poll` and `POST /v1/orgs/{org}/log`, also open calls; the rest of [P2](#p2), [P5](#p5) and [P9](#p9) without a request over 100 ms).
 - Not measured: 311 rows besides the 113 open calls without a figure here, among them the 16 pages of [C4](#c4).
 - #1863 named its entries V50 to V52 until it took `develop` 9a84415c (#1844 and #1807 had taken those IDs first), then V53 to V55 until it took `develop` c4647440 (#1762 had taken V53).
@@ -2289,9 +2289,9 @@ The volume test's scene leaves some tables empty; an entry that rests on it name
 
 ### M68
 
-- Calls: `GET /v1/orgs/{org}/deploy-attention` (ADR-849 section 7, new with #1925), `GET /v1/orgs/{org}/attention/summary` with its new count of the caller's deploy records (`agent_hub.attention.read.deploy_approvals`), and the statements of the job `deploy.attention` (held to the same bound): `_EXPIRED`, `_OPEN`, one page of `_LOST_PAGE` (200 records) and the derivation of one target (`attention.refresh`).
+- Calls: `GET /v1/orgs/{org}/deploy-attention` (ADR-849 section 7, new with #1925), `GET /v1/orgs/{org}/attention/summary` with its new count of the caller's deploy records (`agent_hub.attention.read.deploy_approvals`), `PUT /v1/deploy-targets/{id}/status`, which since #1925 derives the target's attention records in its transaction (until then partly measured in [P9](#p9)), and the statements of the job `deploy.attention` (held to the same bound): `_EXPIRED`, `_OPEN`, one page of `_LOST_PAGE` (200 records) and the derivation of one target (`attention.refresh`).
 - Volume (`tests/platform/hub/deploy/test_deploy_attention_timing.py`, synthetic): 20,000 other organizations with one workgroup each, 100,000 deploy targets, 200,000 mailbox entries, 10,000 open requests with ten asked people each (100,000 deploy records, each person an active member with an unrevoked access), 100,000 task attention records of other organizations; in the measured organization 20,000 task attention records and 200 deploy records of the reader.
-- 200 calls after 20 warm ones, slowest / p99 / median in ms, the slowest of three runs on a fresh server: the list 6.0 / 4.8 / 2.5, a later page of it 10.1 / 4.5 / 2.9, the summary 33.9 / 23.0 / 14.6; the job's `_EXPIRED` 0.3 / 0.2 / 0.0, `_OPEN` 21.1 / 20.4 / 8.4, one page of `_LOST_PAGE` 29.7 / 17.6 / 0.9, one refresh 1.5 / 1.4 / 0.6; 0 over 100 ms, which the test asserts for every call; the suite's statement guard reported no statement over the bound in these runs. One pass of the job's whole look (every page) took 634 to 685 ms in its own short statements.
+- 200 calls after 20 warm ones, slowest / p99 / median in ms, the slowest of three runs on a fresh server: the list 6.0 / 4.8 / 2.5, a later page of it 10.1 / 4.5 / 2.9, the summary 33.9 / 23.0 / 14.6, the status 5.3 / 5.1 / 4.1; the job's `_EXPIRED` 0.3 / 0.2 / 0.0, `_OPEN` 21.1 / 20.4 / 8.4, one page of `_LOST_PAGE` 29.7 / 17.6 / 0.9, one refresh 1.5 / 1.4 / 0.6; 0 over 100 ms, which the test asserts for every call; the suite's statement guard reported no statement over the bound in these runs. One pass of the job's whole look (every page) took 634 to 685 ms in its own short statements.
 - The first measurement found the job's look for lost access as one statement at 110.3 ms (the planner hashed the whole access); #1925 pages it by the primary key with a probe per record (`LIMIT 1`), measured above.
 - Measured: 2026-12-22 by #1925 at the hub, from the request handed to the application to the last byte, on a work VM with 1 core and PostgreSQL 16.
 - #1925 named it M66, which #1811 took on develop first, then M67, which #1840 took on develop first; the ID is M68.
@@ -2657,7 +2657,7 @@ Its figures with that change are [V19](#v19) (until #1507 the held entry M30).
 | POST | `/v1/deploy-targets/{id}/proposals` | anon | plain | violation [V60](#v60) |
 | POST | `/v1/deploy-targets/{id}/retire` | browser | plain | partly measured [P9](#p9) |
 | POST | `/v1/deploy-targets/{id}/signatures` | browser | plain | partly measured [P9](#p9) |
-| PUT | `/v1/deploy-targets/{id}/status` | anon | plain | partly measured [P9](#p9) |
+| PUT | `/v1/deploy-targets/{id}/status` | anon | plain | holds [M68](#m68) |
 | POST | `/v1/device-requests` | browser | plain | not measured |
 | GET | `/v1/device-requests/{id}` | browser | plain | not measured |
 | GET | `/v1/device/attachments/{object}/chunks/{index}` | device | plain | open, section 5 |

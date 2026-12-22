@@ -46,6 +46,9 @@
 //   outage; without a known release: "… for an unknown time") | `{until}` |
 // | `deploy.attention` | "A production deploy in workgroup X waits for your approval" (ADR-849 section 7; the target is
 //   the approval page `/deploy/<target>/<request ID>`) | `{target, request}` |
+// | the kinds of the hub's registry of notification kinds (`task.assigned`, `task.status`, `task.changed`,
+//   `task.mentioned`, `task.due`, `sprint.state`, `pr.conflict_unfixable`; ADR-906 section 9) | the sentence of the
+//   kind's entry in `core/notifications/work-kinds.ts`, the extension point a later package adds its kind to | |
 //
 // A detail of a row the hub could not split is null: the text falls back to the kind's generic sentence. Names that
 // are not (yet) decrypted are replaced by neutral fallbacks, never by IDs of confidential objects; unknown kinds get a
@@ -58,7 +61,7 @@ import { selectDirectory, selectTitle } from '../tasks/directory';
 import { keyedTitle } from '../work/label';
 import { agentName } from '../store/slices/agents';
 import { newestByRef } from '../tasks/org-events';
-import { MILESTONE_PROFILE } from '../work/kinds';
+import { MILESTONE_PROFILE, SPRINT_PROFILE } from '../work/kinds';
 import {
   ACCOUNT_KIND,
   detailText,
@@ -68,11 +71,11 @@ import {
   SUBSCRIPTION_KIND,
 } from '../store/slices/notifications';
 import { ASSIGNED } from '../store/slices/attention';
-import { AUTO_FIX_REASONS } from '../store/slices/pulls';
 import type { StoreState } from '../store/store';
+import { isWorkKind, WORK_KINDS } from './work-kinds';
 import { boardPath } from '../whiteboards/location';
 import { approvalPath } from '../deploy/attention';
-import { DIRECT_MESSAGES } from '../work/features';
+import { DIRECT_MESSAGES, workManagementOn } from '../work/features';
 
 export interface Names {
   readonly org: string | null;
@@ -86,6 +89,14 @@ export interface Names {
   /** The sealed title of the milestone of a `milestone.*` row (ADR-1049 section 4), null while it is not read; absent
    *  for every other kind. */
   readonly milestone?: string | null;
+  /** The person who made the change of a kind of the registry (`detail.by`, `core/notifications/work-kinds.ts`), null
+   *  while the name is not read; absent for every other kind and where no person made it. */
+  readonly by?: string | null;
+  /** The sealed name of the sprint of a `sprint.state` row, null while it is not read or cannot be opened. */
+  readonly sprint?: string | null;
+  /** True for a kind of the registry that is new with work management while the hub has it off: the row is said as an
+   *  unknown kind, as before the package (`work-kinds.ts` `offToo`); absent otherwise. */
+  readonly off?: boolean;
 }
 
 /** The account-changing actions of an agent the hub reports (`agents/notify.py`). */
@@ -118,6 +129,8 @@ export interface Message {
   readonly switched?: ModelSwitched;
   /** Unix ms of the release a `model.access_none` names, which the UI formats as `time`. */
   readonly until?: number;
+  /** Message keys of the changed fields of a `task.changed`, which the UI translates and joins as `fields`. */
+  readonly fields?: readonly string[];
 }
 
 /** No subscription of the organization is usable until the release, or for an unknown time (to its admins, once per
@@ -277,18 +290,6 @@ export function notificationMessage(row: NotificationRow, names: Names, fallback
       const check = detailText(row, 'blocker') === 'human_check';
       return { key: `notifications.text.subscription.${check ? 'check' : 'login'}`, params: {} };
     }
-    case CONFLICT_UNFIXABLE_KIND: {
-      // the reason the hub could not order the fix (ADR-1088 section 8); the step stands on the pull request's row
-      const reason = detailText(row, 'reason');
-      if (!(AUTO_FIX_REASONS as readonly string[]).includes(reason)) {
-        return { key: 'notifications.text.pr.conflict_unfixable', params: { task, org } };
-      }
-      return {
-        key: 'notifications.text.pr.conflict_unfixable.reason',
-        params: { task, org },
-        reason: `notifications.conflict-fix.${reason}`,
-      };
-    }
     case 'model.switched': {
       const switched = switchedOf(row);
       if (switched === null) return { key: 'notifications.text.model.switched', params: { task, org } };
@@ -317,6 +318,9 @@ export function notificationMessage(row: NotificationRow, names: Names, fallback
       return title === null ? { key: `${key}.unnamed`, params: { org } } : { key, params: { title, org } };
     }
     default:
+      // a kind of the hub's registry (ADR-906 section 9): its entry's sentence (`work-kinds.ts`, the extension point);
+      // a kind new with work management while the hub has it off: the unknown kind's sentence, as before
+      if (isWorkKind(row.kind) && names.off !== true) return WORK_KINDS[row.kind]!.message(row, names, fallback);
       return { key: 'notifications.text.unknown', params: { org } };
   }
 }
@@ -462,7 +466,22 @@ function readNames(state: StoreState, row: NotificationRow): Names {
     subject,
     agent: null,
     ...(MILESTONE_KINDS.includes(row.kind) && { milestone: milestoneTitle(state, row) }),
+    // the person of a kind of the registry: a member's name from the verified profiles, never an ID
+    ...(isWorkKind(row.kind) &&
+      detailText(row, 'by') !== '' && { by: directory.members.get(detailText(row, 'by')) ?? null }),
+    ...(row.kind === 'sprint.state' && { sprint: sprintName(state, row) }),
+    ...(isWorkKind(row.kind) && !WORK_KINDS[row.kind]!.offToo && !workManagementOn(state) && { off: true }),
   };
+}
+
+/** The sealed name of the sprint of a `sprint.state` row: the newest verified `sprint.profile` of the sprint (the
+ *  detail's `sprint_id`) in the organization's scope; null while it is not read or cannot be opened (invariant 16). */
+function sprintName(state: StoreState, row: NotificationRow): string | null {
+  const sprint = detailText(row, 'sprint_id');
+  const scope = state.events[row.org_id!];
+  if (sprint === '' || scope === undefined) return null;
+  const body = newestByRef(scope, SPRINT_PROFILE).get(sprint)?.body;
+  return isRecord(body) && typeof body.name === 'string' ? body.name : null;
 }
 
 /**
